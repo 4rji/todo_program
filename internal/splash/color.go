@@ -22,8 +22,8 @@ var (
 
 // terminalBackground asks the terminal for its default background once.
 // Terminals that do not answer get termenv's fallback: the COLORFGBG hint, or
-// black. It must run before Bubble Tea starts reading input, so the terminal's
-// reply cannot be mistaken for keystrokes.
+// black. Query before Bubble Tea starts so the two readers do not compete.
+// The terminal can still deliver its color reply after the query returns.
 func terminalBackground() rgb {
 	backgroundOnce.Do(func() {
 		if color := termenv.NewOutput(os.Stdout).BackgroundColor(); color != nil {

@@ -86,6 +86,7 @@ type Model struct {
 	warningExp time.Time         // when warning expires
 	startup    splash.Startup
 	queuedKeys []tea.KeyMsg
+	colorReply backgroundReply
 }
 
 func initialModel() Model {
@@ -241,17 +242,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-		if m.startup.Active() {
-			if m.startup.AcceptKey(time.Now()) {
-				m.queuedKeys = append(m.queuedKeys, msg)
-			}
-			return m, nil
+		if len(m.colorReply.keys) == 0 && !startsColorReply(msg) {
+			return m.acceptKey(msg)
 		}
-		if m.mode == modeLoading {
-			m.queuedKeys = append(m.queuedKeys, msg)
-			return m, nil
+		keys, timeout := m.colorReply.filter(msg)
+		next, cmd := m.dispatchKeys(keys)
+		return next, tea.Batch(cmd, timeout)
+
+	case colorReplyTimeout:
+		if msg == m.colorReply.version {
+			keys := m.colorReply.release()
+			return m.dispatchKeys(keys)
 		}
-		return m.handleKey(msg)
+		return m, nil
 	}
 
 	if m.mode == modeSearch {
@@ -264,15 +267,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m Model) acceptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.startup.Active() {
+		if m.startup.AcceptKey(time.Now()) {
+			m.queuedKeys = append(m.queuedKeys, msg)
+		}
+		return m, nil
+	}
+	if m.mode == modeLoading {
+		m.queuedKeys = append(m.queuedKeys, msg)
+		return m, nil
+	}
+	return m.handleKey(msg)
+}
+
 func (m Model) finishStartup() (tea.Model, tea.Cmd) {
 	if m.startup.Active() || m.mode == modeLoading {
 		return m, nil
 	}
-	var cmds []tea.Cmd
 	keys := m.queuedKeys
 	m.queuedKeys = nil
+	return m.dispatchKeys(keys)
+}
+
+func (m Model) dispatchKeys(keys []tea.KeyMsg) (tea.Model, tea.Cmd) {
+	var cmds []tea.Cmd
 	for _, key := range keys {
-		updated, cmd := m.handleKey(key)
+		updated, cmd := m.acceptKey(key)
 		m = updated.(Model)
 		cmds = append(cmds, cmd)
 	}
