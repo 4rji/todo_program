@@ -7,7 +7,7 @@ const (
 	colorAccent     = lipgloss.Color("#cc00ff") // softer magenta cyberpunk
 	colorScriptName = lipgloss.Color("#ffff00") // bright yellow
 	colorGreen      = lipgloss.Color("#00ffaa") // cyan-green
-	colorMuted      = lipgloss.Color("#556688") // muted blue-gray
+	colorMuted      = lipgloss.Color("#94a4bf") // blue-gray for descriptions and shortcuts
 	colorText       = lipgloss.Color("#e8e8ff") // cool white
 	colorSubtext    = lipgloss.Color("#7788aa") // medium blue-gray
 	colorPurple     = lipgloss.Color("#0088ff") // electric blue

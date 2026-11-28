@@ -1,5 +1,4 @@
-// Package splash draws a short, character-built Death Star before the CLI
-// starts, then can keep it as a faint backdrop behind a Bubble Tea view.
+// Package splash draws a character-built Death Star during terminal startup.
 package splash
 
 import (
@@ -21,10 +20,7 @@ const (
 	duration = 1800 * time.Millisecond
 	fps      = 30
 
-	// backdropLevel is how far the resting Death Star moves from the background
-	// toward its highlight color; shades is the number of tint steps.
-	backdropLevel = 0.18
-	shades        = 63
+	shades = 63
 
 	// Only glyphs are colored, so the terminal's own background shows through.
 	enterScreen = "\x1b[?1049h\x1b[?25l\x1b[0m"
@@ -41,7 +37,7 @@ type artwork [height][width]cell
 type terminalSize func() (int, int, error)
 
 // Play runs for 1.8 seconds on interactive terminals of at least 66 by 32 cells
-// and ends on the faint Death Star that [Backdrop] keeps on screen afterwards.
+// and clears the animation area on exit.
 // Redirected output, dumb terminals, size changes and I/O errors skip the splash.
 // The normal screen, cursor and colors are restored before returning, panicking
 // or forwarding a termination signal. Input and terminal modes are not changed.
@@ -79,15 +75,12 @@ func Play() {
 	}
 }
 
-func interactive() bool {
-	return term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("TERM") != "dumb"
-}
-
 func canAnimate() bool {
-	if !interactive() {
+	fd := int(os.Stdout.Fd())
+	if !term.IsTerminal(fd) || os.Getenv("TERM") == "dumb" {
 		return false
 	}
-	columns, rows, err := term.GetSize(int(os.Stdout.Fd()))
+	columns, rows, err := term.GetSize(fd)
 	return err == nil && fits(columns, rows)
 }
 
@@ -139,10 +132,6 @@ func play(out io.Writer, getSize terminalSize, interrupts <-chan os.Signal, bg r
 		case sig := <-interrupts:
 			return sig
 		case <-timer.C:
-			// Finish on the resting backdrop before erasing the animation area.
-			if w, h, err := getSize(); err == nil && w == columns && h == rows {
-				_, _ = io.WriteString(out, frame(star, bg, left, top, 1))
-			}
 			return nil
 		case <-ticker.C:
 			// Stop on resize instead of drawing outside the new viewport. Cleanup
@@ -225,21 +214,17 @@ func deathStar() artwork {
 	return star
 }
 
-// frame draws the Death Star over the terminal background bg. It emerges from
-// bg, a light sweeps across it, and it settles into the resting backdrop.
+// frame draws a light sweeping across the Death Star as it fades in and out.
 func frame(star artwork, bg rgb, left, top int, progress float64) string {
 	var out strings.Builder
 	out.Grow(width * height * 12)
 	previous := rgb{-1, -1, -1}
-	// Ease in for 360 ms and sweep the light across. During the last 396 ms the
-	// light fades out while the surface settles at the backdrop's brightness.
-	visibility := smoothstep(progress/0.20) * (1 - smoothstep((progress-0.78)/0.22))
-	settle := smoothstep((progress - 0.78) / 0.22)
+	visibility := smoothstep(progress/0.20) * smoothstep((1-progress)/0.22)
 	travel := max(0, min(1, (progress-0.18)/0.62))
 	for y, row := range star {
 		fmt.Fprintf(&out, "\x1b[%d;%dH", top+y, left)
 		for x, c := range row {
-			if c.glyph == 0 {
+			if c.glyph == 0 || visibility == 0 {
 				out.WriteByte(' ')
 				continue
 			}
@@ -251,7 +236,7 @@ func frame(star artwork, bg rgb, left, top int, progress float64) string {
 			wave := math.Exp(-distance * distance)
 			shimmer := 0.5 + 0.5*math.Sin(4*nx+2*ny-6*progress)
 			glow := visibility * (0.24 + 0.68*wave + 0.08*shimmer)
-			color := tint(bg, c.shade*(glow+settle*backdropLevel))
+			color := tint(bg, c.shade*glow)
 			if color != previous {
 				writeForeground(&out, color)
 				previous = color

@@ -56,21 +56,3 @@ func tint(bg rgb, level float64) rgb {
 func writeForeground(out io.Writer, c rgb) {
 	fmt.Fprintf(out, "\x1b[38;2;%d;%d;%dm", c.r, c.g, c.b)
 }
-
-func indexedColor(n int) rgb {
-	if n < 16 {
-		return [...]rgb{
-			{0, 0, 0}, {128, 0, 0}, {0, 128, 0}, {128, 128, 0},
-			{0, 0, 128}, {128, 0, 128}, {0, 128, 128}, {192, 192, 192},
-			{128, 128, 128}, {255, 0, 0}, {0, 255, 0}, {255, 255, 0},
-			{0, 0, 255}, {255, 0, 255}, {0, 255, 255}, {255, 255, 255},
-		}[n]
-	}
-	if n >= 232 {
-		gray := 8 + (n-232)*10
-		return rgb{gray, gray, gray}
-	}
-	levels := [...]int{0, 95, 135, 175, 215, 255}
-	n -= 16
-	return rgb{levels[n/36], levels[n/6%6], levels[n%6]}
-}

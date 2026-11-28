@@ -84,8 +84,6 @@ type Model struct {
 	imageCache map[string]string // scriptName -> chafa output
 	warning    string            // temporary warning message
 	warningExp time.Time         // when warning expires
-	menuFade   splash.Fade
-	backdrop   splash.Backdrop
 	startup    splash.Startup
 	queuedKeys []tea.KeyMsg
 }
@@ -103,13 +101,11 @@ func initialModel() Model {
 	ti.Width = 40
 
 	return Model{
-		mode:     modeLoading,
-		spinner:  sp,
-		input:    ti,
-		styles:   newStyles(),
-		menuFade: splash.NewFade(),
-		backdrop: splash.NewBackdrop(),
-		startup:  splash.NewStartup(),
+		mode:    modeLoading,
+		spinner: sp,
+		input:   ti,
+		styles:  newStyles(),
+		startup: splash.NewStartup(),
 	}
 }
 
@@ -176,10 +172,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.startup.Active() {
 			return m.finishStartup()
 		}
-		return m, cmd
-
-	case splash.FadeTick:
-		cmd := m.menuFade.Update(msg)
 		return m, cmd
 
 	case tea.WindowSizeMsg:
@@ -252,11 +244,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.startup.Active() {
 			if m.startup.AcceptKey(time.Now()) {
 				m.queuedKeys = append(m.queuedKeys, msg)
-				m.menuFade.Accelerate()
 			}
 			return m, nil
 		}
-		m.menuFade.Accelerate()
 		if m.mode == modeLoading {
 			m.queuedKeys = append(m.queuedKeys, msg)
 			return m, nil
@@ -278,7 +268,7 @@ func (m Model) finishStartup() (tea.Model, tea.Cmd) {
 	if m.startup.Active() || m.mode == modeLoading {
 		return m, nil
 	}
-	cmds := []tea.Cmd{m.menuFade.Start()}
+	var cmds []tea.Cmd
 	keys := m.queuedKeys
 	m.queuedKeys = nil
 	for _, key := range keys {
@@ -893,15 +883,7 @@ func (m Model) View() string {
 	if m.startup.Active() {
 		return m.startup.View()
 	}
-	view := m.menuFade.View(m.view())
-	// The detail view stays clean so image previews are not drawn over.
-	if m.mode == modeDetail {
-		return view
-	}
-	return m.backdrop.View(view, m.width, m.height)
-}
 
-func (m Model) view() string {
 	w := m.width
 	if w == 0 {
 		w = 80

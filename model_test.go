@@ -2,8 +2,11 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/4rji/binarios-go/todo/internal/splash"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -53,6 +56,7 @@ func TestVStartsSearchFromBrowseMode(t *testing.T) {
 }
 
 func TestStartupTypingSurvivesDataLoading(t *testing.T) {
+	t.Setenv("TERM", "dumb")
 	m := initialModel()
 	for _, r := range "vpn" {
 		updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
@@ -69,4 +73,28 @@ func TestStartupTypingSurvivesDataLoading(t *testing.T) {
 	if len(m.queuedKeys) != 0 || len(m.filtered) != 1 || m.filtered[0].Name != "vpn" {
 		t.Fatal("queued keys were not consumed once in order")
 	}
+}
+
+func TestMenuAndSearchAfterSplash(t *testing.T) {
+	var m tea.Model = initialModel()
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
+	m, _ = m.Update(loadedMsg{scripts: []Script{{Name: "inventory", Desc: "List local files"}}})
+	m, cmd := m.Update(splash.StartupTick(time.Now().Add(time.Minute)))
+	if cmd != nil {
+		t.Fatal("idle menu scheduled another animation after startup")
+	}
+
+	checkView := func(header string, rows int) {
+		t.Helper()
+		view := stripANSI(m.View())
+		if !strings.Contains(view, header) || !strings.Contains(view, "List local files") {
+			t.Errorf("missing header or description in %q", view)
+		}
+		if strings.ContainsAny(view, "▪▫■") || strings.Count(view, "\n") != rows {
+			t.Errorf("unexpected artwork or extra rows in %q", view)
+		}
+	}
+	checkView("SCRIPT SELECTOR", 5)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("inv")})
+	checkView("NAME+DESC", 3)
 }

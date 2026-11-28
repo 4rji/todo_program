@@ -3,7 +3,6 @@ package splash
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -13,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestPlaySkipsUnavailableSpace(t *testing.T) {
@@ -228,8 +229,6 @@ func TestFrameBoundsAndMovingHighlight(t *testing.T) {
 
 var light = rgb{250, 246, 227}
 
-func foreground(c rgb) string { return fmt.Sprintf("38;2;%d;%d;%d", c.r, c.g, c.b) }
-
 func TestDeathStarEmergesFromAnyBackground(t *testing.T) {
 	if strings.Contains(enterScreen, "48;") {
 		t.Error("splash paints its own background")
@@ -238,10 +237,9 @@ func TestDeathStarEmergesFromAnyBackground(t *testing.T) {
 	glyphColor := regexp.MustCompile(`^\x1b\[38;2;\d+;\d+;\d+m$`)
 	star := deathStar()
 	for _, bg := range []rgb{darkness, {30, 60, 110}, light} {
-		invisible := "\x1b[" + foreground(bg) + "m"
-		for _, code := range sgrCodes.FindAllString(frame(star, bg, 2, 2, 0), -1) {
-			if code != invisible {
-				t.Errorf("visible Death Star on %v before it emerges: %q", bg, code)
+		for _, progress := range []float64{0, 1} {
+			if cells := ansi.Strip(frame(star, bg, 2, 2, progress)); cells != strings.Repeat(" ", width*height) {
+				t.Errorf("frame at progress %g on %v did not clear the artwork", progress, bg)
 			}
 		}
 		levels := map[string]bool{}
