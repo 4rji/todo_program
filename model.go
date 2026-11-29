@@ -24,10 +24,7 @@ const (
 	modeDetail
 )
 
-const (
-	imagePreviewWidth  = 88
-	imagePreviewHeight = 36
-)
+const imagePreviewWidth = 88
 
 type searchMode int
 
@@ -47,9 +44,15 @@ type contentSearchMsg struct {
 	err     error
 }
 
+type imageKey struct {
+	name  string
+	width int
+}
+
 type imageMsg struct {
-	name   string
-	output string // chafa ANSI output
+	key    imageKey
+	output string // independently renderable terminal rows
+	upload string // Kitty graphics commands for virtual placement
 }
 
 type warningMsg struct {
@@ -81,9 +84,9 @@ type Model struct {
 	spinner    spinner.Model
 	err        error
 	styles     Styles
-	imageCache map[string]string // scriptName -> chafa output
-	warning    string            // temporary warning message
-	warningExp time.Time         // when warning expires
+	imageCache map[imageKey]string
+	warning    string    // temporary warning message
+	warningExp time.Time // when warning expires
 	startup    splash.Startup
 	queuedKeys []tea.KeyMsg
 	colorReply backgroundReply
@@ -141,28 +144,32 @@ func clearWarningAfterDelay() tea.Cmd {
 	})
 }
 
-func loadImageCmd(scriptName string) tea.Cmd {
+func loadImageCmd(key imageKey) tea.Cmd {
 	return func() tea.Msg {
-		chafaPath, err := exec.LookPath("chafa")
-		if err != nil {
-			return warningMsg{text: "chafa required for image previews"}
-		}
 		for _, ext := range []string{"webp", "png"} {
-			imgPath := fmt.Sprintf("/opt/4rji/img-bin/%s.%s", scriptName, ext)
+			imgPath := fmt.Sprintf("/opt/4rji/img-bin/%s.%s", key.name, ext)
 			if _, err := os.Stat(imgPath); err != nil {
 				continue
 			}
-			sizeArg := fmt.Sprintf("%dx%d", imagePreviewWidth, imagePreviewHeight)
-			out, err := exec.Command(chafaPath, "--size", sizeArg, "--animate", "false", imgPath).Output()
-			if err != nil {
-				return imageMsg{name: scriptName, output: ""}
+			if os.Getenv("TERM") == "xterm-kitty" && os.Getenv("TMUX") == "" && os.Getenv("STY") == "" {
+				if img, ok := kittyPreview(key, imgPath); ok {
+					return img
+				}
 			}
-			// strip cursor hide/show escape sequences chafa emits
-			result := strings.ReplaceAll(string(out), "\x1b[?25l", "")
-			result = strings.ReplaceAll(result, "\x1b[?25h", "")
-			return imageMsg{name: scriptName, output: result}
+			chafaPath, err := exec.LookPath("chafa")
+			if err != nil {
+				return warningMsg{text: "chafa required for image previews"}
+			}
+			sizeArg := fmt.Sprintf("%dx", key.width)
+			cellW, cellH := terminalCellSize()
+			ratio := fmt.Sprintf("%d/%d", cellW, cellH)
+			out, err := exec.Command(chafaPath, "--font-ratio", ratio, "--format", "symbols", "--symbols", "hhalf", "--scale", "max", "--polite", "on", "--relative", "off", "--optimize", "0", "--size", sizeArg, "--animate", "false", imgPath).Output()
+			if err != nil {
+				return imageMsg{key: key, output: ""}
+			}
+			return imageMsg{key: key, output: string(out)}
 		}
-		return imageMsg{name: scriptName, output: ""}
+		return imageMsg{key: key, output: ""}
 	}
 }
 
@@ -176,12 +183,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case tea.WindowSizeMsg:
+		oldPreviewWidth := m.previewWidth()
 		m.width = msg.Width
 		m.height = msg.Height
 		wasActive := m.startup.Active()
 		cmd := m.startup.Start(msg.Width, msg.Height, time.Now())
 		if wasActive && !m.startup.Active() {
 			return m.finishStartup()
+		}
+		if m.mode == modeDetail && oldPreviewWidth != m.previewWidth() {
+			return m, tea.Batch(cmd, m.detailImageCmd())
 		}
 		return m, cmd
 
@@ -213,10 +224,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case imageMsg:
-		if m.imageCache == nil {
-			m.imageCache = make(map[string]string)
+		if msg.upload != "" {
+			_, _ = os.Stdout.WriteString(msg.upload)
 		}
-		m.imageCache[msg.name] = msg.output
+		if m.imageCache == nil {
+			m.imageCache = make(map[imageKey]string)
+		}
+		m.imageCache[msg.key] = msg.output
 		return m, nil
 
 	case warningMsg:
@@ -331,14 +345,23 @@ func (m Model) enterDetail() (tea.Model, tea.Cmd) {
 	}
 	m.mode = modeDetail
 	m.detailOffset = 0
-	scriptName := m.filtered[m.cursor].Name
-	if m.imageCache == nil {
-		m.imageCache = make(map[string]string)
+	return m, m.detailImageCmd()
+}
+
+func (m Model) previewWidth() int {
+	width := m.width
+	if width == 0 {
+		width = 80
 	}
-	if _, cached := m.imageCache[scriptName]; !cached {
-		return m, loadImageCmd(scriptName)
+	return min(imagePreviewWidth, width-2)
+}
+
+func (m Model) detailImageCmd() tea.Cmd {
+	key := imageKey{name: m.filtered[m.cursor].Name, width: m.previewWidth()}
+	if _, cached := m.imageCache[key]; cached || key.width < 1 {
+		return nil
 	}
-	return m, nil
+	return loadImageCmd(key)
 }
 
 func (m Model) maxDetailOffset() int {
@@ -817,12 +840,6 @@ func (m Model) detailLines() []string {
 	sb.WriteString(bgFill("", w, colorBgHeader) + "\n")
 	sb.WriteString(sep(w, colorScriptName))
 
-	// ── body: image left, details right ──────────────────────────
-	imgOutput := ""
-	if m.imageCache != nil {
-		imgOutput = m.imageCache[s.Name]
-	}
-
 	// build details block (full width)
 	var det strings.Builder
 	blue := lipgloss.NewStyle().Foreground(colorPurple).Bold(true)
@@ -847,7 +864,7 @@ func (m Model) detailLines() []string {
 	sb.WriteString(det.String())
 
 	// image below description
-	if imgOutput != "" && w >= imagePreviewWidth+2 {
+	if imgOutput := m.imageCache[imageKey{name: s.Name, width: m.previewWidth()}]; imgOutput != "" {
 		sb.WriteString(blank(w))
 		sb.WriteString(sep(w, colorMuted))
 		// indent image slightly
@@ -897,7 +914,7 @@ func (m Model) viewDetail() string {
 		}
 		lines = lines[offset : offset+m.height]
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) View() string {

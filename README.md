@@ -10,7 +10,7 @@ An interactive terminal UI to discover, preview and run the scripts in
 - Fuzzy-ish search over names and descriptions, with a content-search mode that
   greps inside the script files.
 - Detail view per script: short + detailed description, plus an image preview
-  from `/opt/4rji/img-bin/{name}.{webp,png}` rendered with `chafa`.
+  from `/opt/4rji/img-bin/{name}.{webp,png}` rendered inline with Kitty graphics or `chafa`.
 - View the source of a script in a pager (`bat` if available, otherwise `less`/`cat`).
 - Run the selected script; the command is copied to the clipboard first.
 - A blue-gray light sweeps across a character-built Death Star during the
@@ -61,7 +61,8 @@ go test ./...        # run tests
 
 Resolved at runtime with `exec.LookPath`; missing ones degrade gracefully.
 
-- `chafa` — image previews in the detail view.
+- `kitten` — full-color bitmap previews in a direct Kitty terminal session.
+- `chafa` — character-cell image previews in other terminals.
 - `bat` — syntax-highlighted source preview (falls back to `less`/`cat`).
 - `grep` — content-search mode.
 - `pbcopy` (macOS) / `xclip` or `xsel` (Linux) — clipboard.
