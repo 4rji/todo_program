@@ -13,15 +13,14 @@ An interactive terminal UI to discover, preview and run the scripts in
   from `/opt/4rji/img-bin/{name}.{webp,png}` rendered inline with Kitty graphics or `chafa`.
 - View the source of a script in a pager (`bat` if available, otherwise `less`/`cat`).
 - Run the selected script; the command is copied to the clipboard first.
-- A blue-gray light sweeps across a character-built Death Star during the
-  1.8-second startup animation. The star fades away completely. The menu and
-  search results appear at full contrast from their first frame.
+- The menu is ready immediately. For the first 1.8 seconds a character-built
+  Death Star is animated behind it: a light sweeps across its blue-to-magenta
+  surface and green superlaser, showing in
+  the blank areas and as a soft glow behind the text, then fades away completely.
+  Typing and navigation work normally meanwhile.
 - The animation runs at 30 FPS on interactive terminals of at least 66 columns
-  by 32 rows and adapts to the terminal's background color. Resizing ends it
-  immediately. Small terminals, redirected output and `TERM=dumb` skip it.
-  The first 500 ms ignore input from the launch shortcut (such as Ctrl+T).
-  After that, typing speeds up the remaining animation by 8× and carries
-  through to the search. Ctrl+C exits immediately.
+  by 32 rows and adapts to the terminal's background color. Small terminals,
+  redirected output and `TERM=dumb` skip it, and the detail view hides it.
 
 ## Build & run
 

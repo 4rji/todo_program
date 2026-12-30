@@ -30,8 +30,10 @@ and clipboard-copy-then-execute.
 - **Clipboard** (`clipboard.go`): cross-platform copy (`pbcopy` / `xclip` / `xsel`).
 - **Splash** runs inside Bubble Tea. `initialModel` creates a `splash.Startup` before
   the program starts reading input so termenv can query the terminal background (OSC 11).
-  Startup ticks animate the Death Star until it fades away. The model then renders
-  the current view directly at full contrast.
+  Startup ticks animate the Death Star until it fades away. It never blocks: `View`
+  composes each frame behind the browse/search view with `Startup.Behind` (`behind.go`),
+  filling blank cells with glyphs and tinting backgrounds under text. The detail view
+  is left alone so image previews are not drawn over.
 
 ## Build, run, test
 

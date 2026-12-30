@@ -177,20 +177,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case splash.StartupTick:
 		cmd := m.startup.Update(msg)
-		if !m.startup.Active() {
-			return m.finishStartup()
-		}
 		return m, cmd
 
 	case tea.WindowSizeMsg:
 		oldPreviewWidth := m.previewWidth()
 		m.width = msg.Width
 		m.height = msg.Height
-		wasActive := m.startup.Active()
-		cmd := m.startup.Start(msg.Width, msg.Height, time.Now())
-		if wasActive && !m.startup.Active() {
-			return m.finishStartup()
-		}
+		cmd := m.startup.Resize(msg.Width, msg.Height, time.Now())
 		if m.mode == modeDetail && oldPreviewWidth != m.previewWidth() {
 			return m, tea.Batch(cmd, m.detailImageCmd())
 		}
@@ -213,7 +206,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filtered = msg.scripts
 		}
 		m.mode = modeBrowse
-		return m.finishStartup()
+		keys := m.queuedKeys
+		m.queuedKeys = nil
+		return m.dispatchKeys(keys)
 
 	case contentSearchMsg:
 		if msg.err == nil {
@@ -282,26 +277,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) acceptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.startup.Active() {
-		if m.startup.AcceptKey(time.Now()) {
-			m.queuedKeys = append(m.queuedKeys, msg)
-		}
-		return m, nil
-	}
 	if m.mode == modeLoading {
 		m.queuedKeys = append(m.queuedKeys, msg)
 		return m, nil
 	}
 	return m.handleKey(msg)
-}
-
-func (m Model) finishStartup() (tea.Model, tea.Cmd) {
-	if m.startup.Active() || m.mode == modeLoading {
-		return m, nil
-	}
-	keys := m.queuedKeys
-	m.queuedKeys = nil
-	return m.dispatchKeys(keys)
 }
 
 func (m Model) dispatchKeys(keys []tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -918,10 +898,14 @@ func (m Model) viewDetail() string {
 }
 
 func (m Model) View() string {
-	if m.startup.Active() {
-		return m.startup.View()
+	// The detail view stays clean so image previews are not drawn over.
+	if m.mode == modeDetail {
+		return m.viewDetail()
 	}
+	return m.startup.Behind(m.viewMenu())
+}
 
+func (m Model) viewMenu() string {
 	w := m.width
 	if w == 0 {
 		w = 80
@@ -934,10 +918,6 @@ func (m Model) View() string {
 			msg = lipgloss.NewStyle().Foreground(colorScriptName).Render("ERR// ") + m.err.Error()
 		}
 		return bgFill(msg, w, colorBgBase) + "\n"
-	}
-
-	if m.mode == modeDetail {
-		return m.viewDetail()
 	}
 
 	var sb strings.Builder

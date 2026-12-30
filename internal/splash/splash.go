@@ -192,8 +192,7 @@ func deathStar() artwork {
 
 			// The recessed upper-right superlaser dish: bright outer rim,
 			// concentric rings, eight radial ribs and a central emitter.
-			dx, dy := nx-0.36, ny+0.43
-			u, v := (0.96*dx+0.28*dy)/0.29, (-0.28*dx+0.96*dy)/0.26
+			u, v := dishPosition(nx, ny)
 			dish := math.Hypot(u, v)
 			switch {
 			case dish < 0.19:
@@ -214,29 +213,27 @@ func deathStar() artwork {
 	return star
 }
 
+// dishPosition maps a surface point to the superlaser dish, whose rim is at
+// distance 1 from the origin.
+func dishPosition(nx, ny float64) (u, v float64) {
+	dx, dy := nx-0.36, ny+0.43
+	return (0.96*dx + 0.28*dy) / 0.29, (-0.28*dx + 0.96*dy) / 0.26
+}
+
 // frame draws a light sweeping across the Death Star as it fades in and out.
 func frame(star artwork, bg rgb, left, top int, progress float64) string {
 	var out strings.Builder
 	out.Grow(width * height * 12)
 	previous := rgb{-1, -1, -1}
-	visibility := smoothstep(progress/0.20) * smoothstep((1-progress)/0.22)
-	travel := max(0, min(1, (progress-0.18)/0.62))
 	for y, row := range star {
 		fmt.Fprintf(&out, "\x1b[%d;%dH", top+y, left)
 		for x, c := range row {
-			if c.glyph == 0 || visibility == 0 {
+			level := glow(x, y, progress)
+			if c.glyph == 0 || level == 0 {
 				out.WriteByte(' ')
 				continue
 			}
-			nx := (float64(x) + 0.5 - width/2) / (width / 2.0)
-			ny := (float64(y) + 0.5 - height/2) / (height / 2.0)
-			// A broad diagonal highlight travels left to right. A quieter sine
-			// wave follows it, so neighboring cells brighten and fade gradually.
-			distance := (nx + 0.25*ny - (-1.45 + 2.9*travel)) / 0.34
-			wave := math.Exp(-distance * distance)
-			shimmer := 0.5 + 0.5*math.Sin(4*nx+2*ny-6*progress)
-			glow := visibility * (0.24 + 0.68*wave + 0.08*shimmer)
-			color := tint(bg, c.shade*glow)
+			color := tint(bg, c.shade*level)
 			if color != previous {
 				writeForeground(&out, color)
 				previous = color
@@ -245,6 +242,20 @@ func frame(star artwork, bg rgb, left, top int, progress float64) string {
 		}
 	}
 	return out.String()
+}
+
+// glow returns the light (0 to 1) reaching a cell at a point in the animation.
+func glow(x, y int, progress float64) float64 {
+	visibility := smoothstep(progress/0.20) * smoothstep((1-progress)/0.22)
+	travel := max(0, min(1, (progress-0.18)/0.62))
+	nx := (float64(x) + 0.5 - width/2) / (width / 2.0)
+	ny := (float64(y) + 0.5 - height/2) / (height / 2.0)
+	// A broad diagonal highlight travels left to right. A quieter sine
+	// wave follows it, so neighboring cells brighten and fade gradually.
+	distance := (nx + 0.25*ny - (-1.45 + 2.9*travel)) / 0.34
+	wave := math.Exp(-distance * distance)
+	shimmer := 0.5 + 0.5*math.Sin(4*nx+2*ny-6*progress)
+	return visibility * (0.24 + 0.68*wave + 0.08*shimmer)
 }
 
 func smoothstep(t float64) float64 {
